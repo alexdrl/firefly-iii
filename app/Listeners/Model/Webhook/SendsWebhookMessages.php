@@ -29,7 +29,6 @@ use FireflyIII\Jobs\SendWebhookMessage;
 use FireflyIII\Models\WebhookMessage;
 use FireflyIII\Support\Facades\AppConfiguration;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 final class SendsWebhookMessages implements ShouldQueue
@@ -44,14 +43,15 @@ final class SendsWebhookMessages implements ShouldQueue
         }
 
         // kick off the job!
+        // messages that failed three times stay unsent (sent = false) forever. Filter on the number of attempts and
+        // limit to 5 in the query itself: counting the attempts of every unsent message, one query each, gets slower
+        // with every message that is never cleaned up, and this runs after every transaction.
         $messages = WebhookMessage::query()
             ->where('webhook_messages.sent', false)
-            ->leftJoin('webhook_attempts', 'webhook_messages.id', '=', 'webhook_attempts.webhook_message_id')
+            ->has('webhookAttempts', '<=', 2)
             ->orderBy('webhook_messages.id')
-            ->groupBy(['webhook_messages.id', 'webhook_messages.created_at', 'webhook_messages.updated_at', 'webhook_messages.deleted_at', 'webhook_messages.sent', 'webhook_messages.errored', 'webhook_messages.webhook_id', 'webhook_messages.uuid', 'webhook_messages.message'])
-            ->having('attempts', '<=', 2)
             ->limit(5)
-            ->get(['webhook_messages.*', DB::raw('COUNT(webhook_attempts.id) AS attempts')])
+            ->get(['webhook_messages.*'])
         ;
         Log::debug(sprintf('Found %d webhook message(s) ready to be send.', $messages->count()));
 
