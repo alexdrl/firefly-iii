@@ -247,6 +247,7 @@ final class BudgetLimitRepository implements BudgetLimitRepositoryInterface, Use
         // when both dates are set:
         return $budget
             ->budgetlimits()
+            ->with(['transactionCurrency', 'notes'])
             ->where(static function (Builder $q5) use ($start, $end): void {
                 $q5->where(static function (Builder $q1) use ($start, $end): void {
                     // budget limit ends within period
@@ -286,6 +287,11 @@ final class BudgetLimitRepository implements BudgetLimitRepositoryInterface, Use
     #[Override]
     public function getNoteText(BudgetLimit $budgetLimit): string
     {
+        // use the preloaded notes when the caller asked for them, to avoid a query per limit.
+        if ($budgetLimit->relationLoaded('notes')) {
+            return (string) $budgetLimit->notes->first()?->text;
+        }
+
         return (string) $budgetLimit->notes()->first()?->text;
     }
 
