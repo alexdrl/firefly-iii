@@ -33,6 +33,7 @@ use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -153,6 +154,7 @@ final class AccountBalanceCalculator
 
             try {
                 $balance = self::getLatestBalance($accountId, $currencyId, $notBefore);
+                $pending = [];
 
                 /** @var Transaction $entry */
                 foreach ($rows as $entry) {
@@ -169,17 +171,16 @@ final class AccountBalanceCalculator
                     // Log::debug(sprintf('Before:%s, after:%s', Steam::bcround($before, 2), Steam::bcround($after, 2)));
 
                     if (true === $entry->balance_dirty || $accounts->count() > 0) {
-                        // update the transaction:
-                        $entry->balance_before = $before;
-                        $entry->balance_after  = $after;
-                        $entry->balance_dirty  = false;
-                        $entry->saveQuietly(); // do not observe this change, or we get stuck in a loop.
+                        // update the transaction. The values are collected and written in batches (without observers,
+                        // which is what saveQuietly() did), instead of one UPDATE per transaction.
+                        $pending[] = [(int) $entry->id, $before, $after];
                         ++$count;
                     }
 
                     // then update the array:
                     $balances[$entry->account_id][$entry->transaction_currency_id] = [$after, $entry->date];
                 }
+                self::writeBalances($pending);
             } finally {
                 $lock->release();
             }
@@ -191,6 +192,47 @@ final class AccountBalanceCalculator
         // then update all transactions.
         // save all collected balances in their respective account objects.
         // $this->storeAccountBalances($balances);
+    }
+
+    /**
+     * Store before/after balances for many transactions with one UPDATE per chunk. Each row gets exactly
+     * the values the calculation produced, balance_dirty is cleared and updated_at is set, like a save would.
+     *
+     * @param array<int, array{0: int, 1: string, 2: string}> $rows [transaction id, balance before, balance after]
+     */
+    private static function writeBalances(array $rows): void
+    {
+        foreach (array_chunk($rows, 150) as $chunk) {
+            $beforeSql = '';
+            $afterSql  = '';
+            $bindings  = [];
+            $ids       = [];
+            foreach ($chunk as [$id, $before, $after]) {
+                $beforeSql  .= ' WHEN ? THEN CAST(? AS DECIMAL(32,12))';
+                $afterSql   .= ' WHEN ? THEN CAST(? AS DECIMAL(32,12))';
+                $ids[]       = $id;
+            }
+            foreach ($chunk as [$id, $before, $after]) {
+                $bindings[] = $id;
+                $bindings[] = $before;
+            }
+            foreach ($chunk as [$id, $before, $after]) {
+                $bindings[] = $id;
+                $bindings[] = $after;
+            }
+            $bindings[] = false;
+            $bindings[] = now()->format('Y-m-d H:i:s');
+            array_push($bindings, ...$ids);
+            DB::update(
+                sprintf(
+                    'UPDATE transactions SET balance_before = CASE id%s END, balance_after = CASE id%s END, balance_dirty = ?, updated_at = ? WHERE id IN (%s)',
+                    $beforeSql,
+                    $afterSql,
+                    implode(',', array_fill(0, count($ids), '?'))
+                ),
+                $bindings
+            );
+        }
     }
 
     /**
