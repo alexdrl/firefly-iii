@@ -205,6 +205,8 @@ final class IndexController extends Controller
     {
         // get all budgets, and paginate them into $budgets.
         $collection = $this->repository->getActiveBudgets();
+        // one query per relation for all budgets, instead of one per budget.
+        $collection->load(['attachments.notes', 'autoBudgets']);
         $budgets    = [];
         Log::debug(sprintf('(getAllBudgets) Start is "%s", end is "%s"', $start->format('Y-m-d H:i:s'), $end->format('Y-m-d H:i:s')));
 
