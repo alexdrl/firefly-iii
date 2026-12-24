@@ -346,12 +346,12 @@ final class BudgetRepository implements BudgetRepositoryInterface, UserGroupInte
     #[Override]
     public function getAttachments(Budget $budget): Collection
     {
-        $set  = $budget->attachments()->get();
+        $set  = $budget->relationLoaded('attachments') ? $budget->attachments : $budget->attachments()->get();
 
         $disk = Storage::disk('upload');
 
         return $set->each(static function (Attachment $attachment) use ($disk): Attachment {
-            $notes                   = $attachment->notes()->first();
+            $notes                   = $attachment->relationLoaded('notes') ? $attachment->notes->first() : $attachment->notes()->first();
             $attachment->file_exists = $disk->exists($attachment->fileName());
             $attachment->notes_text  = null !== $notes ? $notes->text : '';
 
@@ -362,6 +362,10 @@ final class BudgetRepository implements BudgetRepositoryInterface, UserGroupInte
     #[Override]
     public function getAutoBudget(Budget $budget): ?AutoBudget
     {
+        if ($budget->relationLoaded('autoBudgets')) {
+            return $budget->autoBudgets->first();
+        }
+
         /** @var null|AutoBudget */
         return $budget->autoBudgets()->first();
     }

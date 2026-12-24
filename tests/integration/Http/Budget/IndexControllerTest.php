@@ -101,6 +101,45 @@ final class IndexControllerTest extends TestCase
         self::assertSame($few, $many);
     }
 
+    /**
+     * Notes of budget limits and auto-budgets still arrive, and the number of queries does not depend on the number of budgets.
+     */
+    public function testQueryCountDoesNotGrowWithBudgets(): void
+    {
+        $this->actingAs($this->user);
+        /** @var BudgetLimitRepositoryInterface $limits */
+        $limits  = app(BudgetLimitRepositoryInterface::class);
+        $limits->setUser($this->user);
+        $limit   = $this->food->budgetlimits()->where('transaction_currency_id', $this->currency('EUR')->id)->firstOrFail();
+        $limits->setNoteText($limit, 'Groceries and such');
+        DB::table('auto_budgets')->insert([
+            'budget_id' => $this->food->id, 'transaction_currency_id' => $this->currency('EUR')->id, 'auto_budget_type' => 1,
+            'amount' => '100', 'period' => 'monthly', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $response = $this->get(route('budgets.index', ['2026-12-01', '2026-12-31']));
+        $response->assertOk();
+        $food     = collect($response->viewData('budgets'))->keyBy('name')['Food'];
+        $notes    = collect($food['budgeted'])->pluck('notes')->all();
+        self::assertContains('Groceries and such', $notes);
+        self::assertNotNull($food['auto_budget']);
+        self::assertSame(0, bccomp('100', (string) $food['auto_budget']->amount, 2));
+
+        $few      = $this->countQueries();
+
+        /** @var BudgetRepositoryInterface $budgets */
+        $budgets  = app(BudgetRepositoryInterface::class);
+        $budgets->setUser($this->user);
+        for ($i = 0; $i < 6; ++$i) {
+            $extra = $budgets->store(['name' => sprintf('Extra %d', $i), 'active' => true, 'fire_webhooks' => false]);
+            $limits->store(['budget_id' => $extra->id, 'currency_id' => $this->currency('EUR')->id, 'start_date' => Carbon::parse('2026-12-01')->startOfDay(), 'end_date' => Carbon::parse('2026-12-31')->endOfDay(), 'amount' => '10', 'fire_webhooks' => false]);
+        }
+        $many     = $this->countQueries();
+
+        // each budget still needs its limits and two spent-sums (7 queries). Attachments, auto-budget, notes and currencies are preloaded: before, it was 9.
+        self::assertLessThanOrEqual($few + 6 * 7, $many);
+    }
+
     #[Override]
     protected function setUp(): void
     {
