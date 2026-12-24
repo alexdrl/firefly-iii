@@ -43,6 +43,12 @@ final class ConvertsAmountToPrimaryAmount
             //                get_class($params->model),
             //                $params->model->id
             //            ));
+            // already empty (and known to be): nothing to write. On a just-created row this also avoids
+            // a full-row UPDATE, because the model still counts as dirty while the "created" event runs.
+            // (a row that was just inserted has no value for a column it was not given, so it is empty as well.)
+            if (null === $params->model->{$primaryAmountField} && ($params->model->wasRecentlyCreated || array_key_exists($primaryAmountField, $params->model->getAttributes()))) {
+                return;
+            }
             $params->model->{$primaryAmountField} = null;
             $params->model->saveQuietly();
 
