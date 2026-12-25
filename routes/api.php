@@ -24,6 +24,7 @@ declare(strict_types=1);
 
 use FireflyIII\Api\V1\Controllers\System\CronController;
 use FireflyIII\Api\V1\Controllers\System\ReleaseNotesController;
+use FireflyIII\Http\Middleware\SharedWriteLock;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -44,7 +45,9 @@ Route::group(
         'as'         => 'api.v1.cron.',
     ],
     static function (): void {
-        Route::get('cron/{cliToken}', [CronController::class, 'cron'])->name('index')->withoutMiddleware(['api']);
+        Route::get('cron/{cliToken}', [CronController::class, 'cron'])->name('index')->withoutMiddleware(['api'])
+            // a GET that writes, for every user. The parameter also keeps it from being removed with the "api" group.
+            ->middleware(SharedWriteLock::class.':all');
     }
 );
 
