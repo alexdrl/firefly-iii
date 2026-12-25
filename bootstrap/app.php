@@ -34,6 +34,7 @@ use FireflyIII\Http\Middleware\IsAdminApi;
 use FireflyIII\Http\Middleware\Range;
 use FireflyIII\Http\Middleware\RedirectIfAuthenticated;
 use FireflyIII\Http\Middleware\SecureHeaders;
+use FireflyIII\Http\Middleware\SharedWriteLock;
 use FireflyIII\Http\Middleware\StartFireflyIIISession;
 use FireflyIII\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Contracts\Debug\ExceptionHandler;
@@ -104,6 +105,7 @@ $app = Application::configure(basePath: dirname(__DIR__))
                                              AuthenticateSession::class,
                                              ShareErrorsFromSession::class,
                                              VerifyCsrfToken::class,
+                                             SharedWriteLock::class, // before the Binder.
                                              Binder::class, // this is also different.
                                              // CreateFreshApiToken::class, // removed and moved to "user-full-auth".
                                          ]
@@ -116,6 +118,7 @@ $app = Application::configure(basePath: dirname(__DIR__))
                                              AcceptHeaders::class,
                                              // EnsureFrontendRequestsAreStateful::class,
                                              'auth:api',
+                                             SharedWriteLock::class, // before the Binder.
                                              Binder::class,
                                              CatchBlockedUsers::class,
                                          ]
