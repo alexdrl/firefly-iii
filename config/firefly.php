@@ -106,6 +106,10 @@ return [
     'disable_csp_header'                       => env('DISABLE_CSP_HEADER', false),
     'allow_webhooks'                           => env('ALLOW_WEBHOOKS', false), // no longer used, only for default.
 
+    // name of the PostgreSQL advisory lock that every write takes, shared with other programs. Empty = off.
+    'shared_write_lock'                        => env('SHARED_WRITE_LOCK', ''),
+    'shared_write_lock_wait'                   => (int) env('SHARED_WRITE_LOCK_WAIT', 30), // seconds
+
     // info for demo site
     'demo_username'                            => env('DEMO_USERNAME', ''),
     'demo_password'                            => env('DEMO_PASSWORD', ''),
